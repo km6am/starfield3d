@@ -1,0 +1,48 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "starfield3d"
+dynamic = ["version"]
+description = "3D parallax videos of astrophotos: stars at their Gaia distances, nebulae on 3D dust maps"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "KM6AM" }]
+requires-python = ">=3.10"
+dependencies = [
+  "numpy>=1.24",
+  "scipy>=1.10",
+  "astropy>=5.3",
+  "pillow>=9",
+  "requests>=2.28",
+  "scikit-image>=0.21",
+]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Topic :: Scientific/Engineering :: Astronomy",
+  "Topic :: Multimedia :: Video",
+]
+
+[project.optional-dependencies]
+dust = ["dustmaps>=1.0.10", "h5py", "healpy"]
+xisf = ["lz4", "zstandard"]
+tiff = ["tifffile"]
+dev = ["pytest"]
+all = ["starfield3d[dust,xisf,tiff]"]
+
+[project.scripts]
+starfield3d = "starfield3d.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/KM6AM/starfield3d"
+
+[tool.hatch.version]
+path = "src/starfield3d/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/starfield3d"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

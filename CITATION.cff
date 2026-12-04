@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+message: "If you use starfield3d, please cite it, and cite the data it uses (see README: Credits)."
+title: starfield3d
+type: software
+version: 0.1.0
+authors:
+  - name: KM6AM
+license: MIT
+repository-code: "https://github.com/KM6AM/starfield3d"

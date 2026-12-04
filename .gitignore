@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.egg-info/
+build/
+dist/
+starfield3d-cache/
+starfield3d-out/
+*.npy
+*.npz
+*.mp4
+*.bak*
+*.log
+.pytest_cache/
