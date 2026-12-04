@@ -14,9 +14,14 @@ from astropy.table import Table
 
 GAIA_TAP = os.environ.get("STARFIELD3D_GAIA_TAP", "https://gea.esac.esa.int/tap-server/tap/sync")
 HIPPARCOS_TAP = os.environ.get("STARFIELD3D_HIPPARCOS_TAP", "https://dc.g-vo.org/tap/sync")
-SUB_RADIUS = 0.7          # deg; a G<18.5 sub-cone in the Galactic plane stays well under 60 s
+SUB_RADIUS = 0.5          # deg; most G<18.5 sub-cones finish in ~15 s; slower ones are split
+MAX_SPLIT = 3             # a cone that times out is split in 7, up to this many times
 ID_CHUNK = 2000           # source_ids per distance lookup
 _session = None
+
+
+class QueryTimeout(RuntimeError):
+    """The service stopped the query for running too long (ESA: ~60 s anonymous)."""
 
 
 def _http():
@@ -34,17 +39,24 @@ def _tap(url, adql, tries=4):
     """Run one ADQL query on a TAP sync endpoint; lower-case column names."""
     import io
     from astropy.io.votable import parse_single_table
+    import requests
     err = None
     for k in range(tries):
         try:
             r = _http().post(url, data=dict(REQUEST="doQuery", LANG="ADQL", QUERY=adql,
                                             MAXREC=2_000_000, FORMAT="votable"), timeout=300)
+            if r.status_code == 408 or (r.status_code >= 400 and b"timeout" in r.content[:2000].lower()):
+                raise QueryTimeout(f"Gaia query timed out at {url}")
             r.raise_for_status()
             t = parse_single_table(io.BytesIO(r.content)).to_table()
             for c in t.colnames:
                 t.rename_column(c, c.lower())
             return t
-        except Exception as e:                      # timeouts and 5xx are common: retry
+        except QueryTimeout:
+            raise                                   # retrying won't help: caller splits
+        except requests.exceptions.ReadTimeout as e:
+            raise QueryTimeout(f"Gaia query timed out at {url}: {e}")
+        except Exception as e:                      # 5xx and dropped connections: retry
             err = e
             time.sleep(5 * (k + 1))
     raise RuntimeError(f"Gaia query failed at {url}: {err}")
@@ -76,6 +88,18 @@ def sub_cones(ra, dec, radius_deg, sub=SUB_RADIUS):
     return out
 
 
+def split7(ra, dec, r):
+    """Centres of 7 cones of radius r/2 that cover the cone (ra, dec, r): the
+    centre plus a hexagon at r*sqrt(3)/2 (the optimal 7-disc covering)."""
+    out = [(float(ra), float(dec))]
+    for k in range(6):
+        a = np.radians(60 * k)
+        dd = r * np.sqrt(3) / 2 * np.sin(a)
+        da = r * np.sqrt(3) / 2 * np.cos(a) / max(np.cos(np.radians(dec + dd)), 1e-6)
+        out.append((float((ra + da) % 360), float(dec + dd)))
+    return out
+
+
 def query_gaia(ra, dec, radius_deg, gmax, cache, tap_url=None, log=print):
     """Gaia stars (with distances) in one cone, split into sub-cones as needed."""
     if os.path.exists(cache):
@@ -101,17 +125,33 @@ def query_cones(centres, sub, gmax, cache, tap_url=None, log=print, trim=None):
     from astropy.table import vstack, unique, join
     url = tap_url or GAIA_TAP
 
-    def cone(c):
-        return _tap(url, f"""
+    def cone(c, r=sub, depth=0):
+        q = f"""
         SELECT source_id, ra, dec, phot_g_mean_mag AS gmag, bp_rp,
                parallax, parallax_over_error, ag_gspphot
         FROM gaiadr3.gaia_source
-        WHERE 1 = CONTAINS(POINT('ICRS', ra, dec), CIRCLE('ICRS', {c[0]}, {c[1]}, {sub}))
-          AND phot_g_mean_mag < {gmax}""")
+        WHERE 1 = CONTAINS(POINT('ICRS', ra, dec), CIRCLE('ICRS', {c[0]}, {c[1]}, {r}))
+          AND phot_g_mean_mag < {gmax}"""
+        try:
+            return _tap(url, q)
+        except QueryTimeout:
+            if depth >= MAX_SPLIT:
+                raise RuntimeError(f"Gaia cone at ({c[0]:.3f}, {c[1]:.3f}) still times out at "
+                                   f"{r:.3f} deg; try a lower --gmax")
+            log(f"  gaia: cone of {r:.2f} deg at ({c[0]:.2f}, {c[1]:.2f}) timed out; splitting it")
+            return vstack([cone(cc, r / 2, depth + 1) for cc in split7(c[0], c[1], r)],
+                          metadata_conflicts="silent")
 
     log(f"  gaia: {len(centres)} cone(s) of {sub:.2f} deg from {url.split('/')[2]}")
+    from concurrent.futures import as_completed
+    t0, parts, step = time.time(), [], max(1, len(centres) // 5)
     with ThreadPoolExecutor(4) as ex:
-        parts = list(ex.map(cone, centres))
+        futs = [ex.submit(cone, c) for c in centres]
+        for k, fu in enumerate(as_completed(futs), 1):
+            parts.append(fu.result())
+            if len(centres) > 12 and (k % step == 0 or k == len(centres)):
+                log(f"  gaia: {k} of {len(centres)} cones done ({time.time() - t0:.0f} s; crowded "
+                    f"Milky Way fields can take several minutes)")
     g = unique(vstack(parts, metadata_conflicts="silent"), keys="source_id")
     if trim is not None:
         g = trim(g)
@@ -126,7 +166,11 @@ def query_cones(centres, sub, gmax, cache, tap_url=None, log=print, trim=None):
         with ThreadPoolExecutor(4) as ex:
             ds = list(ex.map(dist, [ids[i:i + ID_CHUNK] for i in range(0, len(ids), ID_CHUNK)]))
         d = unique(vstack(ds, metadata_conflicts="silent"), keys="source_id")
-        t = join(g, d, keys="source_id", join_type="left")
+        import warnings
+        from astropy.utils.metadata import MergeConflictWarning
+        with warnings.catch_warnings():               # column descriptions differ between tables
+            warnings.simplefilter("ignore", MergeConflictWarning)
+            t = join(g, d, keys="source_id", join_type="left")
     else:
         t = g
         for c in ("r_med_geo", "r_lo_geo", "r_hi_geo", "r_med_photogeo"):

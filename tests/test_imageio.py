@@ -48,7 +48,51 @@ def test_fits_colour_cube_is_channels_last(tmp_path, rng):
     fits.writeto(p, cube)
     im = load_image(str(p))
     assert im.shape == (12, 16, 3)
-    assert np.allclose(im[..., 1], cube[1])
+    assert np.allclose(im[..., 1], cube[1][::-1])         # FITS standard: bottom row first
+
+
+def test_fits_row_order_and_its_wcs_agree(tmp_path):
+    """A bottom-up FITS (Siril, astropy) is flipped to top-down on loading, and
+    its plate solution with it; a PixInsight TOP-DOWN FITS is left as stored."""
+    from astropy.wcs import WCS
+    ny, nx = 60, 80
+    w = WCS(naxis=2)
+    w.wcs.ctype = ["RA---TAN", "DEC--TAN"]
+    w.wcs.crval = [80.0, 34.0]
+    w.wcs.crpix = [40.5, 30.5]
+    w.wcs.cd = [[-1e-3, 2e-4], [1e-4, 1e-3]]
+    img = np.zeros((ny, nx), np.float32)
+    img[10, 20] = 1.0                                        # a "star" at file row 10, column 20
+    ra, dec = w.all_pix2world(20, 10, 0)
+    for order, star_row in (("BOTTOM-UP", ny - 1 - 10), ("TOP-DOWN", 10), (None, ny - 1 - 10)):
+        hdr = w.to_header()
+        if order:
+            hdr["ROWORDER"] = order
+        p = tmp_path / f"{order}.fits"
+        fits.PrimaryHDU(img, header=hdr).writeto(p, overwrite=True)
+        im = load_image(str(p))[..., 0]
+        assert np.unravel_index(np.argmax(im), im.shape) == (star_row, 20)
+        x, y = WCS(wcs_header_from(str(p))).all_world2pix(ra, dec, 0)
+        assert abs(x - 20) < 1e-6 and abs(y - star_row) < 1e-6
+
+
+def test_wcs_check_spots_a_flipped_solution(rng):
+    from astropy.table import Table
+    from astropy.wcs import WCS
+    from starfield3d.imageio import flip_wcs_rows
+    from starfield3d.stars import wcs_match_fraction
+    h, wd = 400, 600
+    w = WCS(naxis=2)
+    w.wcs.ctype = ["RA---TAN", "DEC--TAN"]
+    w.wcs.crval = [80.0, 34.0]
+    w.wcs.crpix = [300.5, 200.5]
+    w.wcs.cd = [[-5e-4, 0], [0, 5e-4]]
+    x, y = rng.uniform(0, wd, 300), rng.uniform(0, h, 300)
+    ra, dec = w.all_pix2world(x, y, 0)
+    gaia = Table(dict(ra=ra, dec=dec, gmag=np.full(300, 11.0)))
+    det = dict(x=x, y=y, flux=rng.uniform(1, 2, 300))
+    assert wcs_match_fraction(w, det, gaia, (h, wd)) > 0.95
+    assert wcs_match_fraction(flip_wcs_rows(w, h), det, gaia, (h, wd)) < 0.2
 
 
 def test_fits_without_wcs_returns_none(tmp_path):

@@ -26,7 +26,8 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-dust = ["dustmaps>=1.0.10", "h5py", "healpy"]
+# dustmaps needs healpy, which has no Windows build: on Windows the dust maps need WSL2
+dust = ["dustmaps>=1.0.10; sys_platform != 'win32'", "h5py", "healpy; sys_platform != 'win32'"]
 xisf = ["lz4", "zstandard"]
 tiff = ["tifffile"]
 dev = ["pytest"]

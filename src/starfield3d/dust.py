@@ -5,6 +5,7 @@ distances (distance modulus 4..19 in 0.125 steps).  We take the distance at
 which half of the reliably measured dust has been passed: the "dust surface"
 the starless nebulosity is assumed to sit on.
 """
+import contextlib
 import os
 import numpy as np
 from scipy import ndimage as ndi
@@ -33,6 +34,11 @@ def use_data_dir(path=None):
         try:
             from dustmaps.config import config
         except ImportError:
+            import sys as _sys
+            if _sys.platform == "win32":
+                raise SystemExit("the 3D dust maps need the healpy package, which has no Windows "
+                                 "build. Use --surface laststars (no dust map needed), or run "
+                                 "starfield3d under WSL2 (Ubuntu) for the dust maps.")
             raise SystemExit("the dust maps need the optional extra: pip install 'starfield3d[dust]'")
     config._options["data_dir"] = d
     return d
@@ -54,13 +60,29 @@ def fetch(name, data_dir=None, log=print):
     os.makedirs(d, exist_ok=True)
     rel, what = MAP_FILES[name]
     log(f"downloading {what} into {d}")
-    if name == "bayestar":
-        from dustmaps.bayestar import fetch as f
-        f(version="bayestar2019")
-    else:
-        from dustmaps.edenhofer2023 import fetch as f
-        f()
+    with _user_agent():
+        if name == "bayestar":
+            from dustmaps.bayestar import fetch as f
+            f(version="bayestar2019")
+        else:
+            from dustmaps.edenhofer2023 import fetch as f
+            f()
     return os.path.join(d, rel)
+
+
+@contextlib.contextmanager
+def _user_agent():
+    """Give dustmaps' downloads this tool's User-Agent. Harvard Dataverse
+    (Bayestar) answers 403 Forbidden to the default 'python-requests/x.y',
+    and dustmaps calls requests.get() without headers."""
+    import requests.utils
+    from . import __version__
+    old = requests.utils.default_user_agent
+    requests.utils.default_user_agent = lambda name=None: f"starfield3d/{__version__} (python-requests)"
+    try:
+        yield
+    finally:
+        requests.utils.default_user_agent = old
 
 
 def _bayestar(data_dir=None):

@@ -148,3 +148,21 @@ def solve(det, gaia, ra0, dec0, scale_arcsec, shape, sip=3, log=print, min_z=8.0
     info = dict(coarse_z=float(z), n_match=int(ok.sum()),
                 rms_px=float(np.sqrt(np.mean(dist[ok] ** 2))))
     return wcs, np.where(ok, j, -1), info
+
+
+def wcs_match_fraction(wcs, det, gaia, shape, n=400, tol=3.0, gmax=13.0):
+    """Fraction of the n brightest detections within tol px of a Gaia star
+    (G < gmax) projected through wcs."""
+    from scipy.spatial import cKDTree
+    h, w = shape
+    g = np.asarray(gaia["gmag"]) < gmax
+    if g.sum() < 10 or len(det["x"]) < 10:
+        return 0.0
+    with np.errstate(invalid="ignore"):
+        gx, gy = wcs.all_world2pix(np.asarray(gaia["ra"])[g], np.asarray(gaia["dec"])[g], 0, quiet=True)
+    ok = np.isfinite(gx) & np.isfinite(gy) & (gx > -5) & (gx < w + 5) & (gy > -5) & (gy < h + 5)
+    if ok.sum() < 10:
+        return 0.0
+    o = np.argsort(-np.asarray(det["flux"]))[:n]
+    d, _ = cKDTree(np.c_[gx[ok], gy[ok]]).query(np.c_[det["x"][o], det["y"][o]], distance_upper_bound=tol)
+    return float(np.isfinite(d).mean())

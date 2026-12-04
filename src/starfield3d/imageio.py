@@ -31,6 +31,8 @@ def load_image(path):
     if ext in ("fits", "fit", "fts"):
         d, hdr = fits.getdata(path, header=True)
         d = d.astype(np.float32)
+        if fits_bottom_up(hdr):                           # FITS standard: first row at the bottom
+            d = d[..., ::-1, :]
         bitpix = int(hdr.get("BITPIX", -32))
         if bitpix > 0:                                    # integer FITS (e.g. Siril 16-bit): to [0, 1]
             lo = 0.0 if d.min() >= 0 else float(-(2 ** (bitpix - 1)))
@@ -41,6 +43,32 @@ def load_image(path):
             d = np.moveaxis(d, 0, -1)
         return np.atleast_3d(d)
     raise SystemExit(f"{path}: unsupported image type .{ext} (use {', '.join(IMAGE_EXT)})")
+
+
+def fits_bottom_up(hdr):
+    """True if a FITS image's first row is its bottom row: the FITS standard,
+    written by Siril and most software. PixInsight writes ROWORDER='TOP-DOWN'."""
+    return str(hdr.get("ROWORDER", "BOTTOM-UP")).strip().upper() != "TOP-DOWN"
+
+
+def flip_wcs_rows(w, ny):
+    """The same plate solution for the image flipped top to bottom (ny rows)."""
+    w = w.deepcopy()
+    if w.sip is None:
+        w.wcs.crpix[1] = ny + 1 - w.wcs.crpix[1]
+        if w.wcs.has_cd():
+            w.wcs.cd[:, 1] *= -1
+        else:
+            w.wcs.pc[:, 1] *= -1
+        w.wcs.set()
+        return w
+    from astropy.coordinates import SkyCoord
+    from astropy.wcs.utils import fit_wcs_from_points
+    nx = int(round(2 * w.wcs.crpix[0]))
+    gy, gx = np.mgrid[0:ny:ny / 24, 0:nx:nx / 24]
+    ra, dec = w.all_pix2world(gx.ravel(), ny - 1 - gy.ravel(), 0)
+    return fit_wcs_from_points((gx.ravel(), gy.ravel()), SkyCoord(ra, dec, unit="deg"),
+                               projection="TAN", sip_degree=3)
 
 
 def header_keywords(path):
@@ -62,7 +90,10 @@ def wcs_header_from(path):
         if "CRVAL1" not in h:
             return None
         from astropy.wcs import WCS
-        return WCS(h, naxis=2).to_header(relax=True)
+        w = WCS(h, naxis=2)
+        if h.get("NAXIS", 0) >= 2 and fits_bottom_up(h):     # rows are flipped on loading
+            w = flip_wcs_rows(w, int(h["NAXIS2"]))
+        return w.to_header(relax=True)
     kw = fits_keywords(read_header(path))
     if "CRVAL1" not in kw:
         return None
