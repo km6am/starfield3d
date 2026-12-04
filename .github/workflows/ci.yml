@@ -4,13 +4,16 @@ jobs:
   test:
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-        python: ["3.10", "3.12"]
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.10", "3.13"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
-      - run: pip install -e ".[dust,xisf,tiff,dev]"
+      # install the way docs/INSTALL.md does ([all]; on Windows the dust maps are skipped)
+      - run: pip install ".[all,dev]"
+      - run: starfield3d --help
       - run: pytest -q

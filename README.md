@@ -18,35 +18,16 @@ the movement is compressed on a log scale so that stars from 100 pc to 5 kpc all
 
 ## Install
 
-You need Python 3.10 or later and [ffmpeg](https://ffmpeg.org) on your PATH.
+You need Python 3.10 or later and [ffmpeg](https://ffmpeg.org). Then, preferably in a
+virtual environment:
 
 ```bash
-pip install "starfield3d[all] @ git+https://github.com/KM6AM/starfield3d"
+pip install "starfield3d[all] @ https://github.com/KM6AM/starfield3d/archive/refs/heads/main.zip"
 ```
 
-`[all]` adds three things:
-- the dust-map readers (`dustmaps`, `h5py`, `healpy`);
-- XISF compression (`lz4`, `zstandard`);
-- TIFF support.
-
-A plain `pip install git+https://github.com/KM6AM/starfield3d` is enough if you use the
-default background and uncompressed files.
-
-### With conda
-
-starfield3d is not on conda-forge itself, so take its dependencies (and ffmpeg) from
-conda-forge, then install the package with pip:
-
-```bash
-conda create -n starfield3d -c conda-forge python=3.12 numpy scipy astropy pillow requests \
-  scikit-image ffmpeg dustmaps h5py healpy lz4 zstandard tifffile
-conda activate starfield3d
-pip install --no-deps "starfield3d @ git+https://github.com/KM6AM/starfield3d"
-```
-
-`--no-deps` stops pip from installing second copies of what conda already installed. On
-Windows, conda-forge has no `dustmaps` build: leave it out of `conda create` and run
-`pip install dustmaps` afterwards.
+[docs/INSTALL.md](docs/INSTALL.md) has step-by-step instructions for Windows, macOS and
+Linux, conda, WSL2, what gets downloaded and how big it is, and troubleshooting. On
+native Windows everything works except the 3D dust maps, which need WSL2.
 
 ## What you need
 
@@ -62,6 +43,9 @@ crop, size and orientation):
 And a **plate solution** for that grid: an embedded WCS (FITS keywords, e.g. from
 WBPP or StarAlignment) in one of the three images, or in a solved image on the same
 grid (or an astrometry.net / ASTAP `.wcs` file) passed with `--wcs-from`.
+
+Using Siril? [docs/SIRIL.md](docs/SIRIL.md) shows how to make these three files and the
+plate solution there.
 
 The tool works out the stretched starless and stars layers itself, so your own
 stretch, colour and star reduction are kept.
@@ -167,6 +151,18 @@ them before sharing that file.
 
 ## Experimental
 
+- **`--cloud auto`** places each catalogued nebula in the field at the distance of the
+  stars that light it, measured by Gaia: for example, the Flaming Star at 380 pc and
+  the Tadpoles at 2.7 kpc in one frame. Each nebula's area follows its glowing gas
+  outward from its centre. Stars dim only behind the dark lanes of nebulae that are
+  really in front of them.
+  - The nebulae come from a bundled list: 457 HII regions with their exciting stars,
+    260 reflection nebulae with their illuminating stars, and a few famous extras. See
+    [its README](src/starfield3d/data/README.md).
+  - `--cloud "RA DEC [PC [RADIUS_DEG]]"` adds one by hand.
+  - It works best with **`--surface joined`**, which uses Edenhofer up to 1.25 kpc
+    and Bayestar beyond it. Each anchor is also checked against these maps, and the
+    log says whether they see a cloud at that distance.
 - **`--object "RA DEC"`** names the star that lights a compact nebula, such as WR 136 in the
   Crescent. The bright nebula around it becomes its own layer at **that star's Gaia
   distance**, instead of lying on the background surface. The hole it leaves is filled
