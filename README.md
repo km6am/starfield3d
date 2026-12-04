@@ -32,6 +32,22 @@ pip install "starfield3d[all] @ git+https://github.com/KM6AM/starfield3d"
 A plain `pip install git+https://github.com/KM6AM/starfield3d` is enough if you use the
 default background and uncompressed files.
 
+### With conda
+
+starfield3d is not on conda-forge itself, so take its dependencies (and ffmpeg) from
+conda-forge, then install the package with pip:
+
+```bash
+conda create -n starfield3d -c conda-forge python=3.12 numpy scipy astropy pillow requests \
+  scikit-image ffmpeg dustmaps h5py healpy lz4 zstandard tifffile
+conda activate starfield3d
+pip install --no-deps "starfield3d @ git+https://github.com/KM6AM/starfield3d"
+```
+
+`--no-deps` stops pip from installing second copies of what conda already installed. On
+Windows, conda-forge has no `dustmaps` build: leave it out of `conda create` and run
+`pip install dustmaps` afterwards.
+
 ## What you need
 
 Three images in FITS or XISF (TIFF also works), all on **the same pixel grid** (same
