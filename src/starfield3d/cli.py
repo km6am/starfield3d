@@ -51,7 +51,7 @@ def _render_parser(sub):
                    "external.gaiaedr3_distance (default: ESA Gaia archive, or $STARFIELD3D_GAIA_TAP)")
 
     g = p.add_argument_group("background depth")
-    g.add_argument("--surface", choices=["laststars", "bayestar", "edenhofer", "flat"],
+    g.add_argument("--surface", choices=["laststars", "bayestar", "edenhofer", "joined", "flat"],
                    default="laststars",
                    help="laststars: farthest Gaia stars seen (no download); bayestar/edenhofer: "
                         "half-dust distance from a 3D dust map (starfield3d fetch-dust); flat: --flat-pc")
@@ -109,6 +109,13 @@ def _render_parser(sub):
     g.add_argument("--object-pc", type=float, help="override the object's distance, pc")
     g.add_argument("--object-radius", type=float, help="cap on the object mask's extent, arcmin")
     g.add_argument("--object-thresh", type=float, default=0.05, help=argparse.SUPPRESS)
+    g.add_argument("--cloud", action="append", default=[],
+                   help="'RA DEC [PC [RADIUS_DEG]]' of the star or cluster lighting a nebula "
+                        "(repeatable): the nebula around it is placed at that distance (the star's "
+                        "Gaia distance unless PC is given), checked against the joined dust maps. "
+                        "'auto' adds every catalogued nebula in the field (HII regions and their "
+                        "exciting stars from Shen et al. 2025; reflection nebulae from van den "
+                        "Bergh 1966 and Magakian 2003)")
     g.add_argument("--shell", help="'RA DEC RADIUS_DEG' of a supernova remnant or bubble: the "
                    "starless becomes a dome with its rim at --shell-pc")
     g.add_argument("--shell-pc", type=float, help="distance of the shell centre, pc")

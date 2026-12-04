@@ -201,6 +201,18 @@ def background_depth(a, wd, wcs, gaia, det, star_L, matched, shape):
         if not a.flat_pc:
             raise SystemExit("--surface flat needs --flat-pc DISTANCE")
         return np.full((h, w), np.log10(a.flat_pc), np.float32)
+    if a.surface == "joined":
+        from . import clouds
+        jpath = os.path.join(wd, "joined_L.npy")
+        if os.path.exists(jpath):
+            return np.load(jpath)
+        cube = clouds.joined_cube(wcs, (h, w), data_dir=a.dust_dir,
+                                  cache=os.path.join(wd, "joined_cube.npz"), log=log)
+        L = clouds.surface(cube, (h, w))
+        log(f"joined dust surface: median {10**np.median(L):.0f} pc, 5-95% "
+            f"{10**np.percentile(L, 5):.0f}-{10**np.percentile(L, 95):.0f} pc")
+        np.save(jpath, L)
+        return L
     if a.surface == "edenhofer":
         rng = a.eden_range or (None, None)
         key = f"main_{rng[0] or 0:.0f}_{rng[1] or 0:.0f}_0.5"
@@ -241,6 +253,20 @@ def run(a):
     log(f"  {len(det['x'])} blobs")
     if known_wcs is not None:
         wcs = known_wcs
+        # a FITS solution can be counted from the other end of the rows than the
+        # pixels (software differs): keep whichever orientation the stars agree with
+        from .imageio import flip_wcs_rows
+        m0 = st.wcs_match_fraction(wcs, det, gaia, (h, w))
+        if m0 < 0.5:
+            alt = flip_wcs_rows(wcs, h)
+            m1 = st.wcs_match_fraction(alt, det, gaia, (h, w))
+            if m1 > max(2 * m0, 0.3):
+                log(f"plate solution matched only {m0:.0%} of bright stars; flipped top to bottom it "
+                    f"matches {m1:.0%}: using the flipped solution")
+                wcs = alt
+                wcs.to_header(relax=True).totextfile(wcs_path, overwrite=True)
+        log(f"plate solution check: {max(m0, st.wcs_match_fraction(wcs, det, gaia, (h, w))):.0%} "
+            f"of the brightest stars sit on a Gaia star")
     else:
         log("plate solving")
         ra, dec, scale = hint
@@ -259,6 +285,17 @@ def run(a):
         return None
 
     dust_L = background_depth(a, wd, wcs, gaia, det, star_L, matched, (h, w))
+    cloud_report = None
+    if a.cloud:
+        from . import clouds
+        anchors = [clouds.parse_anchor(s_, gaia) for s_ in a.cloud if s_.strip().lower() != "auto"]
+        if any(s_.strip().lower() == "auto" for s_ in a.cloud):
+            anchors += clouds.auto_anchors(wcs, (h, w), gaia, log=log)[0]
+        cube = clouds.joined_cube(wcs, (h, w), data_dir=a.dust_dir,
+                                  cache=os.path.join(wd, "joined_cube.npz"), log=log)
+        dust_L, _, cloud_report = clouds.cloud_depth(cube, wcs, (h, w), anchors, dust_L,
+                                                     emission=starless.mean(2), log=log)
+        np.save(os.path.join(wd, "cloud_L.npy"), dust_L[::4, ::4])        # for inspection
 
     f = w / a.width
     log(f"downsampling by {f:.2f}")
@@ -365,8 +402,9 @@ def run(a):
         json.dump(dict(settings, pivot_pc=10 ** pivot,
                        dust_median_pc=float(10 ** np.median(dust_L)),
                        background_median_pc=float(10 ** np.median(L_small)),
-                       object_pc=obj_pc, star_gaia_frac=float(frac)), fh, indent=1)
+                       object_pc=obj_pc, star_gaia_frac=float(frac), clouds=cloud_report), fh, indent=1)
     from .credits import write_credits
-    write_credits(out + "_CREDITS.txt", surface=a.surface)
+    write_credits(out + "_CREDITS.txt", surface="joined" if a.cloud else a.surface,
+                  anchors=any(c.strip().lower() == "auto" for c in a.cloud))
     log(f"wrote {mp4 if not a.no_encode else out + '/'}")
     return mp4
