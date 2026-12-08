@@ -9,8 +9,11 @@ distance** and the nebula **draped on real 3D data**.
 - **Nebula:** the starless image is placed on a depth surface. It comes from either
   - the farthest Gaia stars still seen in each patch of sky (no download), or
   - a 3D dust map: **Bayestar19** or **Edenhofer et al. 2024**.
-- **Video:** a virtual camera slides side to side (`wiggle`) or in a small `circle`. Near
-  things move one way and far things the other. The output is an MP4 that loops
+- **Video:** a virtual camera moves on a path you choose with `--path`: side to
+  side (`wiggle`), vertically, diagonally, in a small `circle` or `ellipse`, or
+  a `figure8`. `--path-angle` rotates the path and `--path-aspect` squashes it,
+  so e.g. `--path wiggle --path-angle 90` is a vertical wiggle. Near things
+  move one way and far things the other. The output is an MP4 that loops
   seamlessly.
 
 What is in front of what comes from the data. **How much** depth you see is artistic:
@@ -76,6 +79,8 @@ Some useful variations:
 
 ```bash
 starfield3d render --config starfield3d-out/iris_wiggle.json --path circle   # same settings, circling camera
+starfield3d render --config starfield3d-out/iris_wiggle.json --path figure8  # figure-8 camera, crosses the centre
+starfield3d render ... --path wiggle --path-angle 45 --frames 120            # diagonal wiggle, slower/smoother loop
 starfield3d render ... --max-mb 20                                         # fit Discord's upload limit
 starfield3d render ... --fixed infinity --cue-bright 0.4 --cue-blur 1.5    # far stars still, depth cues
 starfield3d render ... --check-stars                                       # just report the bright-star matching

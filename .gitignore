@@ -11,3 +11,4 @@ starfield3d-out/
 *.bak*
 *.log
 .pytest_cache/
+*.patch

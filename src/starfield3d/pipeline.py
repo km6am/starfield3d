@@ -393,10 +393,11 @@ def run(a):
     tag = a.tag if not a.tag or a.tag[0] in "_-." else "_" + a.tag
     out = os.path.join(a.out_dir, f"{a.name}_{a.path}{tag}")
     mp4 = wiggle.render(sl_small, L_small, layers, out, amp=a.amp, pivot=pivot, span=a.span,
-                        frames=a.frames, path=a.path, fps=a.fps, loops=a.loops, max_mb=a.max_mb, fg=fg,
+                        frames=a.frames, path=a.path, path_angle=a.path_angle,
+                        path_aspect=a.path_aspect, fps=a.fps, loops=a.loops, max_mb=a.max_mb, fg=fg,
                         shift_fn=shift_fn, star_dim=not a.no_star_dim, surface_T=surface_T,
-                        ffmpeg=a.ffmpeg, encode_video=not a.no_encode,
-                        rotate=a.rotate, log=log)
+                        ffmpeg=a.ffmpeg, encode_video=not a.no_encode, rotate=a.rotate,
+                        preset=a.preset, keep_frames=a.keep_frames, log=log)
     settings = {k: v for k, v in vars(a).items() if k not in ("func", "config")}
     with open(out + ".json", "w") as fh:
         json.dump(dict(settings, pivot_pc=10 ** pivot,

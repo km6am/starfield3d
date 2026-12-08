@@ -70,7 +70,19 @@ def _render_parser(sub):
                    help="exaggerate background depth variation about its median")
 
     g = p.add_argument_group("motion and look")
-    g.add_argument("--path", choices=["wiggle", "circle"], default="wiggle")
+    g.add_argument("--path", choices=["wiggle", "vertical", "diagonal", "circle", "ellipse",
+                                      "figure8"], default="wiggle",
+                   help="camera path, one full cycle per render (all loop seamlessly): "
+                        "wiggle = horizontal sine, vertical = vertical sine, "
+                        "diagonal = 45° sine, circle = constant-speed circle, "
+                        "ellipse = squashed circle, figure8 = Gerono lemniscate")
+    g.add_argument("--path-angle", type=float, default=0.0,
+                   help="rotate the camera path, degrees (positive = clockwise on screen; "
+                        "e.g. --path wiggle --path-angle 90 is a vertical wiggle, "
+                        "45 is a diagonal one)")
+    g.add_argument("--path-aspect", type=float, default=None,
+                   help="squash the camera path vertically, y *= value, before --path-angle "
+                        "(ellipse defaults to 0.5; 1 = no squash)")
     g.add_argument("--amp", type=float, default=10.0, help="max parallax shift, output px")
     g.add_argument("--span", type=float, default=0.8, help="dex of distance that maps to --amp")
     g.add_argument("--pivot-pc", type=float, help="distance that stays still (default: background median)")
@@ -99,6 +111,14 @@ def _render_parser(sub):
     g.add_argument("--out-dir", default="starfield3d-out")
     g.add_argument("--cache-dir", default="starfield3d-cache")
     g.add_argument("--ffmpeg", default="ffmpeg", help="ffmpeg executable")
+    g.add_argument("--preset", default="slow",
+                   choices=["ultrafast", "superfast", "veryfast", "faster", "fast", "medium",
+                            "slow", "slower", "veryslow"],
+                   help="x264 speed preset: faster presets encode quicker at a slightly bigger file "
+                        "at the same quality (medium is a good trade)")
+    g.add_argument("--keep-frames", action="store_true",
+                   help="also write the PNG frames to the output folder (the video is piped to "
+                        "ffmpeg either way)")
     g.add_argument("--no-encode", action="store_true", help="keep PNG frames only")
     g.add_argument("--rotate", type=int, choices=[0, 90, 180, 270], default=0,
                    help="rotate the video clockwise by this many degrees (frames stay as rendered)")
