@@ -180,19 +180,24 @@ def render(starless, dust_L, layers, out_dir, amp=10.0, pivot=None, span=0.8,
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
     allL = [np.abs(S).max()] + [abs(shift_for(L)) for L, _ in layers]
     allL += [abs(shift_for(o[2])) for o in fg]
-    margin = int(np.ceil(max(allL))) + 2
+    def cam(i):
+        t = i / frames
+        return camera_path(path, t, angle_deg=path_angle, aspect=path_aspect)
+
+    # the camera can go farther than 1 (e.g. --path-aspect > 1): widen the margin
+    reach = max(1.0, float(np.hypot(*cam(np.arange(frames))).max()))
+    margin = int(np.ceil(max(allL) * reach)) + 2
     mp4 = out_dir.rstrip("/") + ".mp4"
-    write_png = keep_frames or not encode_video
+    # stream one cycle straight to ffmpeg; several cycles repeat the whole cycle,
+    # which the PNG route does with -stream_loop
+    stream = encode_video and loops == 1
+    write_png = keep_frames or not stream
     if write_png:
         os.makedirs(out_dir, exist_ok=True)
     # the frames every one goes to ffmpeg with the same size
     ow0, oh0 = w - 2 * margin, h - 2 * margin
     ow, oh = ow0 - ow0 % 2, oh0 - oh0 % 2
-    proc = _start_encoder(ffmpeg, ow, oh, fps, rotate, crf, preset, mp4) if encode_video else None
-
-    def cam(i):
-        t = i / frames
-        return camera_path(path, t, angle_deg=path_angle, aspect=path_aspect)
+    proc = _start_encoder(ffmpeg, ow, oh, fps, rotate, crf, preset, mp4) if stream else None
 
     def frame(i):
         cx, cy = cam(i)
@@ -243,8 +248,7 @@ def render(starless, dust_L, layers, out_dir, amp=10.0, pivot=None, span=0.8,
                     idx = range(i0, min(i0 + batch, frames))
                     for raw in ex.map(frame, idx):
                         try:
-                            for _ in range(loops):
-                                proc.stdin.write(raw)
+                            proc.stdin.write(raw)
                         except OSError as e:
                             proc.kill()
                             raise RuntimeError(f"ffmpeg died while encoding: {e}") from e
@@ -258,9 +262,9 @@ def render(starless, dust_L, layers, out_dir, amp=10.0, pivot=None, span=0.8,
             raise RuntimeError(f"ffmpeg exited with code {rc} encoding {mp4}")
         mb = os.path.getsize(mp4) / 1e6
         if max_mb and mb > max_mb:
-            kbps = int(max_mb * 8e3 * 0.87 / (frames * loops / fps))   # room for container
+            kbps = int(max_mb * 8e3 * 0.87 / (frames / fps))   # room for container
             log(f"encode: {mb:.0f} MB > {max_mb:.0f} MB, two-pass at {kbps} kb/s")
-            _twopass(mp4, kbps, rotate, preset, ffmpeg, log)
+            _twopass(mp4, kbps, preset, ffmpeg, log)
             mb = os.path.getsize(mp4) / 1e6
         log(f"encode: {os.path.basename(mp4)} {mb:.1f} MB")
     else:
@@ -270,6 +274,9 @@ def render(starless, dust_L, layers, out_dir, amp=10.0, pivot=None, span=0.8,
     log(f"rendered {frames} frames, margin {margin}px, nebula shift "
         f"{np.percentile(S, 5):.1f}..{np.percentile(S, 95):.1f}px"
         + "".join(f", layer@{10**o[2]:.0f}pc {shift_for(o[2]):.1f}px" for o in fg))
+    if encode_video and not stream:
+        encode(out_dir, mp4, fps=fps, loops=loops, crf=crf, max_mb=max_mb, ffmpeg=ffmpeg,
+               rotate=rotate, preset=preset, log=log)
     return mp4
 
 
@@ -285,18 +292,18 @@ def _start_encoder(ffmpeg, ow, oh, fps, rotate, crf, preset, mp4):
     return subprocess.Popen(cmd, stdin=subprocess.PIPE)
 
 
-def _twopass(mp4, kbps, rotate, preset, ffmpeg, log=print):
+def _twopass(mp4, kbps, preset, ffmpeg, log=print):
     """Re-encode `mp4` two-pass at `kbps` kb/s until it fits (in place, via a
     temp file). Cheaper than re-rendering when the CRF file is over the size
-    cap; the source is already high quality so the second generation is fine."""
+    cap; the source is already high quality so the second generation is fine.
+    `mp4` is already rotated, so no --rotate filter here."""
     import subprocess
     ff = find_ffmpeg(ffmpeg)
     tail = ["-pix_fmt", "yuv420p", "-preset", preset, "-movflags", "+faststart"]
     plog = mp4 + ".2pass"
     tmp = mp4 + ".2pass.mp4"
     for p, out in ((1, os.devnull), (2, tmp)):
-        subprocess.run([ff, "-y", "-loglevel", "error", "-i", mp4,
-                        *ROTATE_VF[int(rotate)], "-c:v", "libx264",
+        subprocess.run([ff, "-y", "-loglevel", "error", "-i", mp4, "-c:v", "libx264",
                         "-b:v", f"{kbps}k", "-pass", str(p), "-passlogfile", plog,
                         *tail, *(["-f", "mp4"] if p == 1 else []), out], check=True)
     os.replace(tmp, mp4)
@@ -337,7 +344,7 @@ def encode(frames_dir, mp4, fps=30, loops=1, crf=16, max_mb=50.0, ffmpeg="ffmpeg
         dur = n * loops / fps
         kbps = int(max_mb * 8e3 * 0.87 / dur)            # leave room for container
         log(f"encode: {mb:.0f} MB > {max_mb:.0f} MB, two-pass at {kbps} kb/s")
-        _twopass(mp4, kbps, rotate, preset, ffmpeg, log)
+        _twopass(mp4, kbps, preset, ffmpeg, log)
         mb = os.path.getsize(mp4) / 1e6
     log(f"encode: {os.path.basename(mp4)} {mb:.1f} MB")
     return mp4

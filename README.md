@@ -82,6 +82,7 @@ starfield3d render --config starfield3d-out/iris_wiggle.json --path circle   # s
 starfield3d render --config starfield3d-out/iris_wiggle.json --path figure8  # figure-8 camera, crosses the centre
 starfield3d render ... --path wiggle --path-angle 45 --frames 120            # diagonal wiggle, slower/smoother loop
 starfield3d render ... --max-mb 20                                         # fit Discord's upload limit
+starfield3d render ... --keep-frames --preset medium                       # keep the PNG frames, encode faster
 starfield3d render ... --fixed infinity --cue-bright 0.4 --cue-blur 1.5    # far stars still, depth cues
 starfield3d render ... --check-stars                                       # just report the bright-star matching
 starfield3d render ... --rotate 180                                        # turn the video upside down

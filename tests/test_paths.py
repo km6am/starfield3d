@@ -66,3 +66,67 @@ def test_render_accepts_new_paths(tmp_path, rng):
         render(starless, L, layers, out, amp=4, frames=8, path=path,
                encode_video=False, log=lambda *a: None)
         assert len([f for f in __import__("os").listdir(out) if f.endswith(".png")]) == 8
+
+
+def test_margin_covers_a_stretched_path(tmp_path, rng):
+    """--path-aspect > 1 moves the camera farther than 1: the crop must grow."""
+    import os
+    from PIL import Image
+    h, w = 60, 80
+    starless = rng.uniform(0.1, 0.4, (h, w, 3)).astype(np.float32)
+    L = np.full((h, w), 2.7, np.float32)
+    layers = [(2.3, np.zeros((h, w, 3), np.float32))]
+    sizes = []
+    for aspect in (1.0, 2.0):
+        out = str(tmp_path / f"t_{aspect}")
+        render(starless, L, layers, out, amp=4, frames=8, path="circle", path_aspect=aspect,
+               encode_video=False, log=lambda *a: None)
+        sizes.append(Image.open(os.path.join(out, "f0000.png")).size)
+    assert sizes[1][1] < sizes[0][1]
+
+
+def _ffmpeg_or_skip():
+    import shutil
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        pytest.skip("needs ffmpeg")
+
+
+def _decode_gray(mp4):
+    import subprocess
+    w, h, n = subprocess.run(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0",
+                              "-show_entries", "stream=width,height,nb_read_frames", "-of", "csv=p=0",
+                              mp4], capture_output=True, text=True, check=True).stdout.strip().split(",")[:3]
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", mp4, "-f", "rawvideo", "-pix_fmt", "gray", "-"],
+                         capture_output=True, check=True).stdout
+    return np.frombuffer(raw, np.uint8).reshape(int(n), int(h), int(w)).astype(float)
+
+
+@pytest.mark.parametrize("loops", [1, 3])
+def test_loops_repeat_the_whole_cycle(tmp_path, rng, loops):
+    _ffmpeg_or_skip()
+    h, w, n = 64, 96, 8
+    starless = rng.uniform(0.1, 0.4, (h, w, 3)).astype(np.float32)
+    L = np.full((h, w), 2.7, np.float32)
+    lay = np.zeros((h, w, 3), np.float32); lay[30:34, 40:44] = 1.0
+    mp4 = render(starless, L, [(2.0, lay)], str(tmp_path / "t"), amp=6, frames=n, loops=loops,
+                 log=lambda *a: None)
+    f = _decode_gray(mp4)
+    assert len(f) == n * loops
+    xs = np.array([(np.clip(fi - np.median(fi), 0, None) * np.arange(fi.shape[1])).sum()
+                   / np.clip(fi - np.median(fi), 0, None).sum() for fi in f])
+    assert np.ptp(xs[:n]) > 1.0                         # the star sways within one cycle
+    for k in range(1, loops):
+        assert np.allclose(xs[k * n:(k + 1) * n], xs[:n], atol=0.3)
+
+
+def test_size_cap_does_not_rotate_twice(tmp_path, rng):
+    _ffmpeg_or_skip()
+    logs = []
+    h, w = 128, 256
+    starless = rng.uniform(0, 1, (h, w, 3)).astype(np.float32)    # noise: big CRF file
+    L = np.full((h, w), 2.7, np.float32)
+    mp4 = render(starless, L, [(2.3, np.zeros((h, w, 3), np.float32))], str(tmp_path / "t"),
+                 amp=4, frames=16, rotate=90, max_mb=0.002, log=logs.append)
+    assert any("two-pass" in m for m in logs)
+    f = _decode_gray(mp4)
+    assert f.shape[1] > f.shape[2]                    # turned once: portrait
